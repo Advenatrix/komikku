@@ -18,10 +18,12 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
   final _authorController = TextEditingController();
   final _descController = TextEditingController();
   File? _coverImage;
+  List<File> _pageImages = [];
   List<int> _selectedCategories = [];
   List<Category> _categories = [];
   bool _isUploading = false;
   bool _isLoadingCategories = true;
+  String _uploadStatus = '';
 
   @override
   void initState() {
@@ -81,6 +83,53 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
     }
   }
 
+  Future<void> _pickPages() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt),
+              title: const Text('Camera'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library),
+              title: const Text('Gallery (select multiple)'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (source != null) {
+      final picker = ImagePicker();
+      if (source == ImageSource.gallery) {
+        final picked = await picker.pickMultiImage(maxWidth: 800, imageQuality: 80);
+        if (picked.isNotEmpty) {
+          setState(() {
+            _pageImages.addAll(picked.map((f) => File(f.path)));
+          });
+        }
+      } else {
+        final picked = await picker.pickImage(source: ImageSource.camera, maxWidth: 800, imageQuality: 80);
+        if (picked != null) {
+          setState(() {
+            _pageImages.add(File(picked.path));
+          });
+        }
+      }
+    }
+  }
+
+  void _removePage(int index) {
+    setState(() {
+      _pageImages.removeAt(index);
+    });
+  }
+
   Future<void> _submit() async {
     if (_titleController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -89,7 +138,10 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
       return;
     }
 
-    setState(() => _isUploading = true);
+    setState(() {
+      _isUploading = true;
+      _uploadStatus = 'Creating comic...';
+    });
 
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -122,6 +174,7 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
 
       // Step 2: Upload cover if selected
       if (_coverImage != null) {
+        setState(() => _uploadStatus = 'Uploading cover...');
         final bytes = await _coverImage!.readAsBytes();
         final base64Image = base64Encode(bytes);
 
@@ -137,9 +190,28 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
         debugPrint('Cover upload response: ${coverResponse.body}');
       }
 
+      // Step 3: Upload pages if selected
+      for (int i = 0; i < _pageImages.length; i++) {
+        setState(() => _uploadStatus = 'Uploading page ${i + 1}/${_pageImages.length}...');
+        final bytes = await _pageImages[i].readAsBytes();
+        final base64Image = base64Encode(bytes);
+
+        final pageResponse = await http.post(
+          Uri.parse('https://ubaya.cloud/flutter/160421146/upload_image.php'),
+          body: {
+            'manga_id': mangaId.toString(),
+            'type': 'page',
+            'page_number': (i + 1).toString(),
+            'image': base64Image,
+          },
+        );
+
+        debugPrint('Page ${i + 1} upload response: ${pageResponse.body}');
+      }
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Comic created successfully!')),
+          SnackBar(content: Text('Comic created with ${_pageImages.length} pages!')),
         );
         Navigator.pop(context);
       }
@@ -150,7 +222,10 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
         );
       }
     } finally {
-      setState(() => _isUploading = false);
+      setState(() {
+        _isUploading = false;
+        _uploadStatus = '';
+      });
     }
   }
 
@@ -265,6 +340,88 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
                       );
                     }).toList(),
                   ),
+            const SizedBox(height: 20),
+
+            // Page Images
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Pages',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                TextButton.icon(
+                  onPressed: _pickPages,
+                  icon: const Icon(Icons.add_photo_alternate),
+                  label: const Text('Add Pages'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_pageImages.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Center(
+                  child: Text('No pages added yet',
+                      style: TextStyle(color: Colors.grey)),
+                ),
+              )
+            else
+              SizedBox(
+                height: 120,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _pageImages.length,
+                  itemBuilder: (context, index) {
+                    return Stack(
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.only(right: 8),
+                          width: 80,
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Image.file(
+                                    _pageImages[index],
+                                    fit: BoxFit.cover,
+                                    width: 80,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                'P${index + 1}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Positioned(
+                          top: 0,
+                          right: 2,
+                          child: GestureDetector(
+                            onTap: () => _removePage(index),
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
+                              padding: const EdgeInsets.all(2),
+                              child: const Icon(Icons.close,
+                                  size: 14, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
             const SizedBox(height: 24),
 
             // Submit
@@ -277,13 +434,21 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
                   foregroundColor: Colors.white,
                 ),
                 child: _isUploading
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
+                    ? Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const SizedBox(
+                            height: 16,
+                            width: 16,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(_uploadStatus,
+                              style: const TextStyle(fontSize: 11)),
+                        ],
                       )
                     : const Text('Create Comic', style: TextStyle(fontSize: 16)),
               ),

@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'manga_detail.dart';
 
 class Manga {
   final int id;
@@ -210,7 +210,15 @@ class _MangaCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () {
-          // TODO: Navigate to manga detail / read page
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => MangaDetailScreen(
+                mangaId: manga.id,
+                mangaTitle: manga.title,
+              ),
+            ),
+          );
         },
         child: Row(
           children: [
