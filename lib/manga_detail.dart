@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'widgets/comment_widget.dart';
 
@@ -23,6 +25,8 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   double _userRating = 0;
+  bool _isUploading = false;
+  String _uploadStatus = '';
 
   @override
   void initState() {
@@ -98,6 +102,84 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
       }
     } catch (e) {
       debugPrint('Error submitting rating: $e');
+    }
+  }
+
+  Future<void> _addPages() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.camera_alt),
+              title: const Text('Camera'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library),
+              title: const Text('Gallery (select multiple)'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (source == null) return;
+
+    final picker = ImagePicker();
+    List<File> images = [];
+
+    if (source == ImageSource.gallery) {
+      final picked = await picker.pickMultiImage(maxWidth: 800, imageQuality: 80);
+      images = picked.map((f) => File(f.path)).toList();
+    } else {
+      final picked = await picker.pickImage(source: ImageSource.camera, maxWidth: 800, imageQuality: 80);
+      if (picked != null) images = [File(picked.path)];
+    }
+
+    if (images.isEmpty) return;
+
+    // Get current page count to offset new page numbers
+    final existingPages = (_manga!['pages'] as List<dynamic>?) ?? [];
+    int nextPage = existingPages.length + 1;
+
+    setState(() {
+      _isUploading = true;
+    });
+
+    for (int i = 0; i < images.length; i++) {
+      setState(() => _uploadStatus = 'Uploading page ${i + 1}/${images.length}...');
+      try {
+        final bytes = await images[i].readAsBytes();
+        final base64Image = base64Encode(bytes);
+
+        await http.post(
+          Uri.parse('https://ubaya.cloud/flutter/160421146/upload_image.php'),
+          body: {
+            'manga_id': widget.mangaId.toString(),
+            'type': 'page',
+            'page_number': (nextPage + i).toString(),
+            'image': base64Image,
+          },
+        );
+      } catch (e) {
+        debugPrint('Error uploading page: $e');
+      }
+    }
+
+    setState(() {
+      _isUploading = false;
+      _uploadStatus = '';
+    });
+
+    await _fetchDetail();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${images.length} page(s) uploaded!')),
+      );
     }
   }
 
@@ -251,9 +333,25 @@ class _MangaDetailScreenState extends State<MangaDetailScreen> {
               const SizedBox(height: 20),
             ],
 
-            // Pages section
-            const Text('Pages',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            // Pages section with upload button
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Pages (${pages.length})',
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold)),
+                if (_isUploading)
+                  Text(_uploadStatus,
+                      style: const TextStyle(
+                          fontSize: 12, color: Colors.deepPurple))
+                else
+                  TextButton.icon(
+                    onPressed: _addPages,
+                    icon: const Icon(Icons.add_photo_alternate),
+                    label: const Text('Add Pages'),
+                  ),
+              ],
+            ),
             const SizedBox(height: 8),
             if (pages.isEmpty)
               const Center(
