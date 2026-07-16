@@ -138,6 +138,27 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
       return;
     }
 
+    if (_coverImage == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cover image is required')),
+      );
+      return;
+    }
+
+    if (_selectedCategories.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select at least one category')),
+      );
+      return;
+    }
+
+    if (_pageImages.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add at least one comic page')),
+      );
+      return;
+    }
+
     setState(() {
       _isUploading = true;
       _uploadStatus = 'Creating comic...';
@@ -269,7 +290,7 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
                         children: [
                           Icon(Icons.add_a_photo, size: 48, color: Colors.grey),
                           SizedBox(height: 8),
-                          Text('Tap to add cover image',
+                          Text('Tap to add cover image *',
                               style: TextStyle(color: Colors.grey)),
                         ],
                       ),
@@ -313,7 +334,7 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
 
             // Categories
             const Text(
-              'Categories',
+              'Categories *',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
@@ -347,7 +368,7 @@ class _CreateComicScreenState extends State<CreateComicScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'Pages',
+                  'Pages *',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 TextButton.icon(
